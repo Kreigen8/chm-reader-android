@@ -11,8 +11,8 @@ android {
         applicationId = 'org.chmreader'
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = '1.1.0'
+        versionCode = 3
+        versionName = '1.2.0'
         buildConfigField 'String', 'UPDATE_REPOSITORY', '"Kreigen8/chm-reader-android"'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
         ndk { abiFilters.addAll(['arm64-v8a', 'armeabi-v7a', 'x86_64']) }
