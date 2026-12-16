@@ -1,5 +1,6 @@
 package org.chmreader.data
 
+import org.chmreader.R
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -26,7 +27,7 @@ class Library(val context: Context) {
         preferences.edit().putString("books", a.toString()).putString("lastBook", book.id).apply()
     }
     fun import(uri: Uri, cancel: AtomicBoolean, progress: (Long, Long) -> Unit): Book {
-        var name = "Справочник.chm"; var total = -1L
+        var name = context.getString(R.string.default_name); var total = -1L
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst()) { name = c.getString(0) ?: name; if (!c.isNull(1)) total = c.getLong(1) }
         }
@@ -41,11 +42,11 @@ class Library(val context: Context) {
                     out.write(b, 0, n); digest.update(b, 0, n); done += n
                     if (done-lastReport >= 2*1024*1024) { progress(done, total); lastReport = done }
                 }
-            } } ?: error("Не удалось открыть выбранный файл")
-            temporary.inputStream().use { val magic=ByteArray(4); require(it.read(magic)==4 && magic.contentEquals("ITSF".toByteArray())) { "Выбранный файл не является CHM" } }
+            } } ?: error(context.getString(R.string.file_failed))
+            temporary.inputStream().use { val magic=ByteArray(4); require(it.read(magic)==4 && magic.contentEquals("ITSF".toByteArray())) { context.getString(R.string.invalid_file) } }
             val id = digest.digest().joinToString("") { "%02x".format(it) }
             val book = Book(id, name, done, System.currentTimeMillis()); val target = file(book)
-            if (!target.exists() && !temporary.renameTo(target)) error("Недостаточно места для сохранения справочника")
+            if (!target.exists() && !temporary.renameTo(target)) error(context.getString(R.string.no_space))
             return book
         } finally { temporary.delete() }
     }

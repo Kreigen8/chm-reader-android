@@ -1,5 +1,6 @@
 package org.chmreader.ui
 
+import org.chmreader.R
 import android.view.*
 import android.widget.*
 import androidx.recyclerview.widget.RecyclerView
@@ -27,12 +28,12 @@ class TocAdapter(private val entries: List<TocEntry>, val expanded: MutableSet<S
         val isGroup=index in parents; val selected=e.target?.substringBefore('#')?.substringBefore('?')?.equals(current?.substringBefore('#')?.substringBefore('?'),true)==true
         h.row.setBackgroundColor(if(selected) MaterialColors.getColor(c,com.google.android.material.R.attr.colorPrimaryContainer,0) else android.graphics.Color.TRANSPARENT)
         h.label.text=e.title; h.label.isSelected=selected
-        h.label.contentDescription="${e.title}, уровень ${e.level+1}" + if(selected) ", текущий раздел" else ""
+        h.label.contentDescription=c.getString(R.string.toc_level, e.title, e.level+1) + if(selected) c.getString(R.string.current_suffix) else ""
         h.label.setTypeface(null,if(selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         h.expand.visibility=if(isGroup) View.VISIBLE else View.INVISIBLE
         h.expand.isFocusable=isGroup
         h.expand.setImageDrawable(ReaderIcon(c,if(e.id in expanded) "collapse" else "expand"))
-        h.expand.contentDescription=(if(e.id in expanded) "Свернуть: " else "Развернуть: ")+e.title
+        h.expand.contentDescription=(if(e.id in expanded) c.getString(R.string.collapse, e.title) else c.getString(R.string.expand, e.title))
         h.expand.setOnClickListener { toggle(e) }
         h.label.setOnClickListener { if(e.target!=null) open(e) else if(isGroup) toggle(e) }
     }

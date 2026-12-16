@@ -30,7 +30,7 @@ class ChmIntegrationTest {
     }
     @Test fun realArchiveTocResourcesAndLinks() {
         val file=sample()
-        ChmDocument.open(file,file.name).use { doc ->
+        ChmDocument.open(file,file.name,context.resources).use { doc ->
             assertTrue("Expected a real tree",doc.toc.size>20)
             assertTrue("Expected nested sections",doc.toc.any { it.level>0 })
             assertNotNull("Home page",doc.home)
@@ -63,7 +63,7 @@ class ChmIntegrationTest {
     }
     @Test fun fullTextIndexCancellationResumeAndCyrillic() {
         val file=sample()
-        ChmDocument.open(file,file.name).use { doc ->
+        ChmDocument.open(file,file.name,context.resources).use { doc ->
             val id="integration-${file.name}"
             context.deleteDatabase("search_$id.db")
             SearchIndex(context,id).use { idx ->

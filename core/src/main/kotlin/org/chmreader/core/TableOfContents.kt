@@ -11,7 +11,7 @@ import java.nio.charset.Charset
 data class TocEntry(val id: String, val title: String, val target: String?, val parent: Int?, val level: Int)
 
 object HhcParser {
-    fun parse(html: String, source: String, archiveName: String): List<TocEntry> {
+    fun parse(html: String, source: String, archiveName: String, mergeLabel: (String) -> String = { it }): List<TocEntry> {
         val result = ArrayList<TocEntry>()
         data class Group(val parent: Int?, var last: Int? = null)
         val groups = ArrayDeque<Group>(); groups.add(Group(null))
@@ -28,7 +28,7 @@ object HhcParser {
                         if (title.isNotBlank() || local != null || merge != null) {
                             val parent = groups.last().parent
                             val target = local?.let { ArchivePath.resolve(it, source, archiveName)?.reference }
-                            val label = title.ifBlank { local ?: "Вложенный справочник: $merge" }
+                            val label = title.ifBlank { local ?: mergeLabel(merge.orEmpty()) }
                             result.add(TocEntry("h${result.size}", label, target, parent, parent?.let { result[it].level + 1 } ?: 0))
                             groups.last().last = result.lastIndex
                         }

@@ -27,9 +27,8 @@ class SearchIndex(context: Context, id: String) : SQLiteOpenHelper(context, "sea
         return IndexProgress(done, total, complete, skipped)
     }
     fun search(query: String): List<SearchHit> {
-        val terms = Regex("[\\p{L}\\p{N}_]+").findAll(query).take(12).map { "\"${it.value}\"*" }.toList()
-        if (terms.isEmpty()) return emptyList()
-        return readableDatabase.rawQuery("SELECT title,path,snippet(pages,'','',' … ',1,28) FROM pages WHERE pages MATCH ? LIMIT 150", arrayOf(terms.joinToString(" AND "))).use { c ->
+        val request = pageQuery(query) ?: return emptyList()
+        return readableDatabase.rawQuery(request.sql, request.args.toTypedArray()).use { c ->
             buildList { while (c.moveToNext()) add(SearchHit(c.getString(0), c.getString(1), c.getString(2))) }
         }
     }
@@ -38,7 +37,7 @@ class SearchIndex(context: Context, id: String) : SQLiteOpenHelper(context, "sea
         val db = writableDatabase
         val indexed = db.rawQuery("SELECT path FROM indexed", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
         var done = indexed.size; var skipped = 0
-        NativeChm(document.archive.file).use { archive ->
+        NativeChm(document.archive.file, document.archive.resources).use { archive ->
             for (page in pages) {
                 if (cancel.get() || Thread.currentThread().isInterrupted) break
                 if (page.path in indexed) continue

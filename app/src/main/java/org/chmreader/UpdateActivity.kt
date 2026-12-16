@@ -27,7 +27,7 @@ class UpdateActivity : AppCompatActivity() {
     private lateinit var status:TextView
     private val permission=registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if(packageManager.canRequestPackageInstalls()) install()
-        else status.text="Установка не разрешена. APK сохранён; можно повторить установку позже."
+        else status.text=getString(R.string.install_denied)
     }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     override fun onCreate(state:Bundle?) {
@@ -36,37 +36,37 @@ class UpdateActivity : AppCompatActivity() {
         model=ViewModelProvider(this)[UpdateModel::class.java]
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(MaterialColors.getColor(this,com.google.android.material.R.attr.colorSurface)) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v,insets -> val p=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()); v.setPadding(p.left,p.top,p.right,p.bottom); insets }
-        root.addView(MaterialToolbar(this).apply { title="Обновления"; navigationIcon=ReaderIcon(this@UpdateActivity,"back"); navigationContentDescription="Назад к справочнику"; setNavigationOnClickListener { finish() } },LinearLayout.LayoutParams(-1,dp(64)))
+        root.addView(MaterialToolbar(this).apply { title=getString(R.string.updates); navigationIcon=ReaderIcon(this@UpdateActivity,"back"); navigationContentDescription=getString(R.string.back_manual); setNavigationOnClickListener { finish() } },LinearLayout.LayoutParams(-1,dp(64)))
         val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(24),dp(24),dp(24),dp(24)) }
         content.addView(TextView(this).apply { text="CHM Reader ${BuildConfig.VERSION_NAME}"; textSize=22f; ViewCompat.setAccessibilityHeading(this,true) })
-        content.addView(TextView(this).apply { text="Справочники читаются офлайн. Для обновления требуется интернет. Автоматических проверок нет."; textSize=16f; setPadding(0,dp(16),0,dp(24)) })
+        content.addView(TextView(this).apply { text=getString(R.string.update_note); textSize=16f; setPadding(0,dp(16),0,dp(24)) })
         status=TextView(this).apply { textSize=16f; setPadding(0,0,0,dp(16)); accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE }; content.addView(status)
         val progress=LinearProgressIndicator(this).apply { max=100 }; content.addView(progress,LinearLayout.LayoutParams(-1,dp(4)))
         val notes=TextView(this).apply { textSize=14f; setPadding(0,dp(16),0,dp(16)); setTextIsSelectable(true) }; content.addView(notes)
-        val check=MaterialButton(this).apply { text="Проверить обновления"; setOnClickListener { model.check() } }; content.addView(check,LinearLayout.LayoutParams(-1,-2))
+        val check=MaterialButton(this).apply { text=getString(R.string.check_update); setOnClickListener { model.check() } }; content.addView(check,LinearLayout.LayoutParams(-1,-2))
         val action=MaterialButton(this).apply { setOnClickListener { if(model.state.value?.apk!=null) install() else model.download() } }; content.addView(action,LinearLayout.LayoutParams(-1,-2))
-        val cancel=MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text="Отменить"; setOnClickListener { model.cancel() } }; content.addView(cancel,LinearLayout.LayoutParams(-1,-2))
-        val releases=MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text="Открыть релизы на GitHub"; setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(model.policy.releasesUrl))) }.onFailure { status.text="Не найден браузер для открытия GitHub" } } }; content.addView(releases,LinearLayout.LayoutParams(-1,-2))
+        val cancel=MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text=getString(R.string.cancel); setOnClickListener { model.cancel() } }; content.addView(cancel,LinearLayout.LayoutParams(-1,-2))
+        val releases=MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text=getString(R.string.releases); setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(model.policy.releasesUrl))) }.onFailure { status.text=getString(R.string.no_browser) } } }; content.addView(releases,LinearLayout.LayoutParams(-1,-2))
         val scroll=android.widget.ScrollView(this).apply { addView(content) }; root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f)); setContentView(root); ViewCompat.requestApplyInsets(root)
         model.state.observe(this) { s ->
             status.text=s.status; notes.text=s.release?.notes.orEmpty(); notes.visibility=if(notes.text.isEmpty()) View.GONE else View.VISIBLE
             progress.visibility=if(s.busy) View.VISIBLE else View.GONE; progress.isIndeterminate=s.progress==null; s.progress?.let { progress.progress=it }
             check.isEnabled=!s.busy; cancel.visibility=if(s.busy) View.VISIBLE else View.GONE
             action.visibility=if(s.release!=null) View.VISIBLE else View.GONE; action.isEnabled=!s.busy
-            action.text=if(s.apk!=null) "Установить обновление" else "Загрузить обновление"
+            action.text=if(s.apk!=null) getString(R.string.install) else getString(R.string.download)
         }
     }
     private fun install() {
         val apk=model.state.value?.apk ?: return
         if(!apk.exists()) { model.discardMissingApk(); return }
         if(!packageManager.canRequestPackageInstalls()) {
-            status.text="Разрешите установку обновлений для CHM Reader в настройках Android."
-            runCatching { permission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:$packageName"))) }.onFailure { status.text="Не удалось открыть настройки установки: ${it.message}" }
+            status.text=getString(R.string.allow_install)
+            runCatching { permission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:$packageName"))) }.onFailure { status.text=getString(R.string.settings_failed, it.message) }
             return
         }
         runCatching {
             val uri=FileProvider.getUriForFile(this,"$packageName.updates",apk)
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        }.onFailure { status.text="Не удалось открыть установщик Android: ${it.message}" }
+        }.onFailure { status.text=getString(R.string.installer_failed, it.message) }
     }
 }

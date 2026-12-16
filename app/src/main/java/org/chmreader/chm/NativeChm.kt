@@ -1,5 +1,6 @@
 package org.chmreader.chm
 
+import org.chmreader.R
 import org.chmreader.core.*
 import java.io.Closeable
 import java.io.File
@@ -12,9 +13,12 @@ import java.nio.charset.Charset
 
 data class ChmEntry(val path: String, val rawPath: ByteArray, val length: Long)
 
-class NativeChm(val file: File) : Closeable {
+class NativeChm(val file: File, val resources: android.content.res.Resources) : Closeable {
     companion object { init { System.loadLibrary("chmbridge") } }
-    private var handle = openNative(file.absolutePath)
+    private inline fun <T> readOrFail(message: Int, block: () -> T): T =
+        try { block() } catch (e: IOException) { throw IOException(resources.getString(message), e) }
+
+    private var handle = readOrFail(R.string.bad_archive) { openNative(file.absolutePath) }
     private external fun openNative(path: String): Long
     private external fun closeNative(handle: Long)
     private external fun listNative(handle: Long): ByteArray
@@ -22,7 +26,7 @@ class NativeChm(val file: File) : Closeable {
     val headerLanguage: Int = RandomAccessFile(file, "r").use { it.seek(20); Integer.reverseBytes(it.readInt()) }
     val entries: List<ChmEntry> = run {
         try {
-            val b = ByteBuffer.wrap(listNative(handle)).order(ByteOrder.LITTLE_ENDIAN)
+            val b = ByteBuffer.wrap(readOrFail(R.string.bad_directory) { listNative(handle) }).order(ByteOrder.LITTLE_ENDIAN)
             val result = ArrayList<ChmEntry>(); val fallback = TextEncoding.language(headerLanguage)
             while (b.remaining() >= 12) {
                 val length = b.long; val n = b.int
@@ -37,13 +41,13 @@ class NativeChm(val file: File) : Closeable {
     private val lookup = entries.associateBy { ArchivePath.key(it.path) }
     fun entry(path: String): ChmEntry? = lookup[ArchivePath.key(path)]
     @Synchronized private fun chunk(entry: ChmEntry, offset: Long, count: Int): ByteArray {
-        if (handle == 0L) throw IOException("Справочник закрыт")
-        return readNative(handle, entry.rawPath, offset, count)
+        if (handle == 0L) throw IOException(resources.getString(R.string.closed))
+        return readOrFail(R.string.bad_data) { readNative(handle, entry.rawPath, offset, count) }
     }
     fun prefix(entry: ChmEntry, count: Int = 16384) = chunk(entry, 0, minOf(entry.length, count.toLong()).toInt())
     fun bytes(path: String, limit: Int = 32 * 1024 * 1024): ByteArray? {
         val e = entry(path) ?: return null
-        if (e.length > limit) throw IOException("Ресурс $path превышает ${limit / 1024 / 1024} МБ")
+        if (e.length > limit) throw IOException(resources.getString(R.string.too_large, path, limit / 1024 / 1024))
         return stream(e).use { it.readBytes() }
     }
     fun stream(entry: ChmEntry): InputStream = object : InputStream() {
@@ -52,13 +56,13 @@ class NativeChm(val file: File) : Closeable {
             val one = ByteArray(1); return if (read(one, 0, 1) == -1) -1 else one[0].toInt() and 255
         }
         override fun read(out: ByteArray, off: Int, len: Int): Int {
-            if (closed) throw IOException("Поток закрыт")
+            if (closed) throw IOException(resources.getString(R.string.stream_closed))
             if (off < 0 || len < 0 || off > out.size - len) throw IndexOutOfBoundsException()
             if (len == 0) return 0
             if (position >= entry.length) return -1
             if (cursor >= buffer.size) {
                 buffer = chunk(entry, position, minOf(65536L, entry.length-position).toInt()); cursor = 0
-                if (buffer.isEmpty()) throw IOException("CHM неожиданно закончился")
+                if (buffer.isEmpty()) throw IOException(resources.getString(R.string.unexpected_end))
             }
             val count = minOf(len, buffer.size-cursor)
             buffer.copyInto(out, off, cursor, cursor+count); cursor += count; position += count
@@ -73,8 +77,8 @@ class NativeChm(val file: File) : Closeable {
 data class ChmDocument(val archive: NativeChm, val name: String, val metadata: ChmMetadata, val toc: List<TocEntry>, val home: String?, val warning: String?, val tocSource: String) : Closeable {
     override fun close() = archive.close()
     companion object {
-        fun open(file: File, name: String): ChmDocument {
-            val archive = NativeChm(file)
+        fun open(file: File, name: String, resources: android.content.res.Resources): ChmDocument {
+            val archive = NativeChm(file, resources)
             try {
                 val meta = SystemMetadata.parse(archive.bytes("/#SYSTEM", 4*1024*1024) ?: ByteArray(0), archive.headerLanguage)
                 val warnings = ArrayList<String>()
@@ -82,15 +86,15 @@ data class ChmDocument(val archive: NativeChm, val name: String, val metadata: C
                 val hhc = meta.contents?.let { ArchivePath.resolve(it, "/", name)?.path }?.let { archive.entry(it) }
                     ?: archive.entries.firstOrNull { it.path.endsWith(".hhc", true) }
                 var toc = if (hhc != null) runCatching {
-                    HhcParser.parse(TextEncoding.decode(archive.bytes(hhc.path)!!, meta.charset), hhc.path, name)
-                }.getOrElse { warnings.add("Не удалось прочитать .hhc: ${it.message}"); emptyList() } else emptyList()
+                    HhcParser.parse(TextEncoding.decode(archive.bytes(hhc.path)!!, meta.charset), hhc.path, name) { resources.getString(R.string.merged, it) }
+                }.getOrElse { warnings.add(resources.getString(R.string.hhc_error, it.message)); emptyList() } else emptyList()
                 if (toc.isEmpty() && archive.entry("/#TOCIDX") != null) {
-                    source = "Бинарное #TOCIDX"
+                    source = resources.getString(R.string.binary)
                     toc = runCatching {
                         BinaryTocParser.parse(archive.bytes("/#TOCIDX")!!, archive.bytes("/#TOPICS")!!, archive.bytes("/#STRINGS")!!, archive.bytes("/#URLTBL")!!, archive.bytes("/#URLSTR")!!, meta.charset, name)
-                    }.getOrElse { warnings.add("Повреждено бинарное оглавление: ${it.message}"); emptyList() }
+                    }.getOrElse { warnings.add(resources.getString(R.string.binary_error)); emptyList() }
                 }
-                if (toc.isEmpty()) warnings.add("В справочнике нет доступного оглавления. Страницы доступны через полнотекстовый поиск.")
+                if (toc.isEmpty()) warnings.add(resources.getString(R.string.missing_toc))
                 val home = meta.home?.let { ArchivePath.resolve(it, "/", name) }?.takeIf { archive.entry(it.path) != null }?.reference
                     ?: toc.firstOrNull { it.target?.let { t -> archive.entry(t.substringBefore('#').substringBefore('?')) != null } == true }?.target
                     ?: archive.entries.firstOrNull { Regex("\\.(?:html?|xhtml)$", RegexOption.IGNORE_CASE).containsMatchIn(it.path) }?.path

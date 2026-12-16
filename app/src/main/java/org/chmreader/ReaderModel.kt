@@ -10,6 +10,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class ReaderModel(app: Application) : AndroidViewModel(app) {
+    var importing = false
+        private set
     val library = Library(app)
     val document = MutableLiveData<Pair<Book, ChmDocument>?>()
     val busy = MutableLiveData<String?>(null)
@@ -30,29 +32,31 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
     }
     fun import(uri: Uri) {
         if (busy.value != null) return
-        importCancel.set(false); busy.value = "Копирование справочника…"
+        importing = true
+        importCancel.set(false); busy.value = getApplication<Application>().getString(R.string.copying)
         io.execute {
             try {
                 val book = library.import(uri, importCancel) { done, total ->
-                    busy.postValue(if (total > 0) "Копирование: ${done*100/total}%" else "Скопировано ${done/1024/1024} МБ")
+                    busy.postValue(if (total > 0) getApplication<Application>().getString(R.string.copy_progress, done*100/total) else getApplication<Application>().getString(R.string.copied, done/1024/1024))
                 }
                 if (!importCancel.get()) load(book)
             } catch (_: java.util.concurrent.CancellationException) { }
-            catch (e: Exception) { error.postValue(e.message ?: "Не удалось открыть CHM") }
+            catch (e: Exception) { error.postValue(e.message ?: getApplication<Application>().getString(R.string.open_failed)) }
             finally { busy.postValue(null) }
         }
     }
     fun cancelImport() { importCancel.set(true) }
     fun open(book: Book) {
         if (busy.value != null) return
-        busy.value = "Чтение оглавления…"
+        importing = false
+        busy.value = getApplication<Application>().getString(R.string.reading_toc)
         io.execute {
-            try { load(book) } catch (e: Exception) { error.postValue(e.message ?: "Не удалось открыть CHM") }
+            try { load(book) } catch (e: Exception) { error.postValue(e.message ?: getApplication<Application>().getString(R.string.open_failed)) }
             finally { busy.postValue(null) }
         }
     }
     private fun load(book: Book) {
-        val doc = ChmDocument.open(library.file(book), book.name)
+        val doc = ChmDocument.open(library.file(book), book.name, library.context.resources)
         library.touch(book)
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             indexCancel.set(true); generation++
@@ -71,7 +75,7 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
         indexExecutor.execute {
             try {
                 idx.build(doc, cancel) { p -> if (generation == version) indexProgress.postValue(p) }
-            } catch (e: Exception) { if (generation == version) error.postValue("Ошибка индексации: ${e.message}") }
+            } catch (e: Exception) { if (generation == version) error.postValue(getApplication<Application>().getString(R.string.index_failed, e.message)) }
             finally { if (generation == version) indexing.postValue(false) }
         }
     }
@@ -79,7 +83,7 @@ class ReaderModel(app: Application) : AndroidViewModel(app) {
     fun search(query: String, callback: (List<SearchHit>) -> Unit) {
         val idx = index ?: return
         io.execute {
-            val hits = runCatching { idx.search(query) }.getOrElse { error.postValue("Ошибка поиска: ${it.message}"); emptyList() }
+            val hits = runCatching { idx.search(query) }.getOrElse { error.postValue(getApplication<Application>().getString(R.string.search_failed, it.message)); emptyList() }
             android.os.Handler(android.os.Looper.getMainLooper()).post { callback(hits) }
         }
     }
