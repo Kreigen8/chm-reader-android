@@ -28,7 +28,8 @@ internal fun pageQuery(query: String): PageQuery? {
     }
     if (indexed.isNotEmpty()) {
         filters.add("pages MATCH ?")
-        args.add(indexed.joinToString(" AND ") { "\"$it*\"" })
+        // Whitespace requires all terms in both FTS4 syntaxes. Basic FTS4 treats AND as a word.
+        args.add(indexed.joinToString(" ") { "\"$it*\"" })
     }
     for (term in literal) {
         filters.add("(instr(title,?) > 0 OR instr(body,?) > 0)")

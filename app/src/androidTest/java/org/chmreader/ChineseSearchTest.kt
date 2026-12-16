@@ -36,6 +36,8 @@ class ChineseSearchTest {
                 assertEquals(setOf("/1.htm", "/2.htm", "/3.htm"), paths("菲菲"))
                 assertEquals(setOf("/3.htm"), paths("菲菲 今天"))
                 assertEquals(setOf("/3.htm"), paths("菲菲 reader модуль"))
+                assertEquals(setOf("/3.htm"), paths("菲菲 rea мод"))
+                assertTrue(paths("reader Introduction").isEmpty())
                 assertEquals(setOf("/3.htm", "/4.htm"), paths("reader МОДУЛЬ"))
                 assertEquals(setOf("/3.htm", "/4.htm"), paths("rea мод"))
                 assertTrue(index.search("菲菲").single { it.path == "/3.htm" }.excerpt.contains("菲菲"))
